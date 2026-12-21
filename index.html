@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><link rel="icon" href="data:,"><title>疯狗联盟 1.1 版</title><style>@font-face{font-family:Brush;src:url(assets/brush.woff2)}*{margin:0;box-sizing:border-box}html,body{overflow:hidden;background:#03060b;overscroll-behavior:none;touch-action:none}body{display:grid;grid-template:100% / 100%;place-items:center;width:100vw;height:100vh;height:100dvh;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block;width:min(100vw,177.77778vh);width:min(100vw,177.77778dvh);height:auto;touch-action:none;outline:0}body.mobile{box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}.mobile canvas{width:100%;height:100%;min-height:0;min-width:0}</style></head><body><canvas aria-label="疯狗联盟 1.1 版，支持键鼠、触屏和手柄，按 H 查看招式谱" width="1600" height="900"></canvas><style>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><link rel="icon" href="data:,"><title>疯狗联盟 1.2 版</title><style>@font-face{font-family:Brush;src:url(assets/brush.woff2)}*{margin:0;box-sizing:border-box}html,body{overflow:hidden;background:#03060b;overscroll-behavior:none;touch-action:none}body{display:grid;grid-template:100% / 100%;place-items:center;width:100vw;height:100vh;height:100dvh;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block;width:min(100vw,177.77778vh);width:min(100vw,177.77778dvh);height:auto;touch-action:none;outline:0}body.mobile{box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}.mobile canvas{width:100%;height:100%;min-height:0;min-width:0}</style></head><body><canvas aria-label="疯狗联盟 1.2 版，支持键鼠、触屏和手柄，按 H 查看招式谱" width="1600" height="900"></canvas><style>
 #room{margin:auto;width:min(550px,95vw);max-width:none;max-height:94dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;color:#ffefd4;background:radial-gradient(ellipse at 10% 0%,#16344b,transparent 58%),linear-gradient(145deg,#101b2b,#070e1b 68%,#291816);border:1px solid #c49a5b;box-shadow:0 20px 65px #000b,inset 0 0 0 5px #0a121d,inset 0 0 0 6px #92724a66;padding:clamp(16px,4vw,30px);font:15px/1.5 "Microsoft YaHei",sans-serif;text-align:center}
 #room::backdrop{background:#02060ed4}
 #room [hidden]{display:none!important}
@@ -93,9 +93,10 @@
  #room #entry #joinForm{grid-column:2;grid-row:2/4}
 }
 
+#room #stageNote{font-size:clamp(11px,2.1vw,14px);color:#d6e6ed;text-align:left}#room #stageRoom{flex-shrink:0}
 </style>
 <dialog id="room" aria-labelledby="roomTitle">
-<header><span>1 V 1　/　ONLINE　·　1.1 版</span><button id="backRoom">返回 ×</button></header>
+<header><span>1 V 1　/　ONLINE　·　1.2 版</span><button id="backRoom">返回 ×</button></header>
 <h2 id="roomTitle">好友联机</h2>
 <section id="entry">
 <label class="inline" for="playerID"><span>我的 ID</span><input id="playerID" autocomplete="off" spellcheck="false" maxlength="24" placeholder="输入 1–12 个字" aria-label="我的 ID"></label>

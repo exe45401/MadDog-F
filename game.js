@@ -1,6 +1,6 @@
 "use strict";
 const ringRush=null;
-const netVersion="d8b12c968aa4";
+const netVersion="445da4febc9d";
 const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false}),W=1600,H=900,PI=Math.PI,TAU=2*PI;
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v)),rnd=(l,h)=>l+Math.random()*(h-l),mix=(a,b,t)=>a+(b-a)*t,ease=t=>1-(1-clamp(t))**3;
 const blue='#51efff',red='#ff4937',gold='#ffcc75',white='#fff8df',ink='#060c16',colors=[blue,red],assets=[],keys=new Set();
@@ -2151,7 +2151,7 @@ function hud(){
    button('start',964,710,257,'开战  ·  Enter',true)
   }
  else if(duel&&duel.frame<90)message('准备  ·  '+Math.ceil((90-duel.frame)/30),460);
- else if(duel&&duel.stalled)message('等待好友的输入…',460);
+ else if(duel?.stalled&&!duel.watching&&performance.now()-duel.waitStart>140)message('等待好友的输入…',460);
  else if(noticeT>0)message(notice,710);
  if(duel){
   txt((duel.watching?'延迟':duel.side?'2P':'1P')+'  '+(room.ping??'–')+' ms',800,135,21,paper,'center','bold');
@@ -2214,7 +2214,7 @@ function gameTitle(x,y,s){
  c.fillStyle=lingrad(-269,0,269,0,'#11090a00','#1410108a','#141010a1','#1410108a','#11090a00');c.fillRect(-269,-58,538,116);
  c.save();c.translate(246,12);
  path('M-43 0L-33 -15H43L34 15H-43Z','#131723e8','#d5ad70',1.5);
- txt('1.1 版',0,0,20,paper,'center','bold');c.restore();
+ txt('1.2 版',0,0,20,paper,'center','bold');c.restore();
  c.save();c.rotate(-.025);
  path('M-186 38 Q-78 17 148 28 L106 31 L157 35 L53 34 L77 38 Q-19 31 -172 45 L-145 38 Z','#bf3017');
  path('M-172 47 Q-70 34 67 40 Q-65 31 -172 47 M-130 27 L-64 23 L-161 32Z','#f16931');
@@ -2423,7 +2423,8 @@ function draw(){
 let last=0,bank=0;
 function frame(t){
  pollPad(t);
- let dt=last?clamp((t-last)*.001,0,.06):0;last=t;bank+=dt;
+ const net=duel&&!duel.watching;
+ let dt=last?clamp((t-last)*.001,0,net?.125:.06):0;last=t;bank+=dt*(net?duel.rate:1);
  if(duel)room.advance();else while(bank>=1/120){tick(1/120);bank-=1/120}
  draw();requestAnimationFrame(frame)
 }
@@ -3046,7 +3047,11 @@ function fx12(e,p,q){
 
 // One wire frame = two existing combat ticks. Inputs carry held buttons,
 // a one-shot command, and signed 8-bit axes. Never repeat a predicted press.
-const netKeys='wasdjklu ', delayFrames=2, predictionLimit=9;
+const netKeys='wasdjklu ', delayFrames=2;
+function inputDelay(rtt,jitter){
+ // Limit added latency to 100 ms, and change it only between rounds.
+ return clamp(Math.ceil((rtt+2*jitter)/90),delayFrames,6)
+}
 function readLocal(d){
  let bits=0;
  for(let i=0;i<netKeys.length;i++)if(keys.has(netKeys[i]))bits|=1<<i;
@@ -3072,9 +3077,12 @@ function applyBits(f,value){
 }
 function capture(){
  // Clone the graph once so each missile keeps its owner and action identity.
- return structuredClone({fighters,missiles,clock,elapsed,freeze,slow,zoom,shake,flash,flashColor,
-  state,win,fin,notice,noticeT,fx,dust,ghosts})
+ // Particle records only advance their own age. Keep their static data out
+ // of the expensive deep clone when recovering several frames at a time.
+ return {...structuredClone({fighters,missiles}),clock,elapsed,freeze,slow,zoom,shake,flash,flashColor,
+  state,win,fin,notice,noticeT,fx:fx.map(copyVisual),dust:dust.map(copyVisual),ghosts:ghosts.map(copyVisual)}
 }
+function copyVisual(e){return {...e}}
 function restore(s){
  ({fighters,missiles,clock,elapsed,freeze,slow,zoom,shake,flash,flashColor,
   state,win,fin,notice,noticeT,fx,dust,ghosts}=s);
@@ -3094,20 +3102,47 @@ function simulatePair(frame,left,right){
  tick(1/120);tick(1/120)
 }
 class Rollback {
- constructor(side,send){
-  this.side=side;this.send=send;this.frame=0;this.received=delayFrames-1;this.history=new Map();
+ constructor(side,send,delay=delayFrames){
+  this.delay=delay;this.limit=12;this.highest=this.received=delay-1;
+  this.lead=0;this.rate=1;this.waits=0;this.waitStart=0;this.recovered=0;
+  this.side=side;this.send=send;this.frame=0;this.history=new Map();
   this.press=0;this.rollbacks=0;this.stalled=false;this.checks=new Map();this.remoteChecks=new Map();
   this.verified=-1;this.final=-1;this.dirty=Infinity;this.confirmed=-1;
-  for(let n=0;n<delayFrames;n++)this.history.set(n,{local:0,remote:0});
+  for(let n=0;n<delay;n++)this.history.set(n,{local:0,remote:0});
   for(const f of fighters)f.input={cmd:null,time:0,held:new Set(),bits:0,x:0,y:0}
  }
  slot(n){
   if(!this.history.has(n))this.history.set(n,{});
   return this.history.get(n)
  }
+ tune(rtt,jitter){
+  const target=clamp(Math.ceil(.03*rtt+.06*jitter)+8-this.delay,10,24);
+  this.limit=Math.max(target,this.limit-1)
+ }
+ bundle(end,ack,values){
+  if(!Number.isSafeInteger(end)||!Number.isInteger(ack)||!values.length||values.length>12||
+     end>this.frame+60||end-values.length+1<this.delay)throw Error('输入包异常');
+  if(end<=this.received)return;
+  if(end>this.highest&&end>90&&ack<=this.frame+this.delay){
+   // Compare both players' observed frame gaps. This cancels symmetric
+   // transit time and limits clock drift without skipping simulation ticks.
+   const lead=(this.frame+this.delay-end-(end-1-ack))/2;
+   this.lead+=.075*(clamp(lead,-15,15)-this.lead);
+   this.rate=1-clamp(Math.sign(this.lead)*Math.max(0,Math.abs(this.lead)-2)*.012,-.065,.035)
+  }
+  for(let i=0;i<values.length;i++){
+   const n=end-values.length+1+i;
+   if(n<end&&n>this.received&&this.history.get(n)?.remote===undefined)this.recovered++;
+   this.input(n,values[i])
+  }
+ }
  input(n,value){
-  if(n!==this.received+1||n>this.frame+60||!Number.isInteger(value)||value<0||value>=2**28||(value>>9&7)>5)throw Error('输入帧异常');
-  const row=this.slot(n);row.remote=value;this.received=n;
+  if(!Number.isSafeInteger(n)||n<0||n>this.frame+60||!Number.isInteger(value)||value<0||value>=2**28||(value>>9&7)>5)throw Error('输入帧异常');
+  if(n<=this.received)return;
+  const row=this.slot(n);
+  if(row.remote!==undefined)return;
+  row.remote=value;this.highest=Math.max(this.highest,n);
+  while(this.history.get(this.received+1)?.remote!==undefined)this.received++;
   if(n<this.frame&&value!==row.used)this.dirty=Math.min(this.dirty,n)
  }
  simulate(){
@@ -3147,14 +3182,94 @@ class Rollback {
   this.afterConfirm?.();
   if(state==='result'){if(this.confirmed===this.frame-1)this.final=this.frame-1;return false}
   const n=this.frame;
-  this.stalled=n>this.received+predictionLimit;
+  if(n>this.received+this.limit&&this.limit<24)this.limit=Math.min(24,this.limit+3);
+  const waiting=n>this.received+this.limit;
+  if(waiting&&!this.stalled){this.waitStart=performance.now();this.waits++}
+  this.stalled=waiting;
   if(this.stalled)return false;
-  const target=n+delayFrames,row=this.slot(target);
-  row.local=n<90-delayFrames?0:readLocal(this);
-  if(n<90-delayFrames)this.press=0;
+  const target=n+this.delay,row=this.slot(target);
+  row.local=target<90?0:readLocal(this);
+  if(target<90)this.press=0;
   this.send('input',target,row.local);
   this.simulate();
   return true
+ }
+}
+
+// Keep PeerJS's ordered channel for room control, checks and loss recovery.
+// Both peers open the same negotiated SCTP stream on the existing connection.
+// No additional ICE exchange or signalling server is needed.
+class FightTransport{
+ constructor(conn,receive){
+  this.recent=[];this.backup=[];this.end=-1;this.proven=false;this.route='检测中';
+  this.rtt=0;this.jitter=0;this.samples=0;this.lastFast=0;
+  this.pc=conn.peerConnection;
+  this.diagnose();
+  try{
+   const ch=this.ch=this.pc.createDataChannel('maddogs-input',{negotiated:true,id:42,ordered:false,maxRetransmits:0});
+   ch.binaryType='arraybuffer';
+   ch.onopen=()=>this.probe();
+   ch.onmessage=e=>{
+    if(!(e.data instanceof ArrayBuffer)||e.data.byteLength%4||e.data.byteLength>44)return;
+    const packet=new Uint32Array(e.data);
+    if(!packet.length)return;
+    this.lastFast=performance.now();
+    if(!this.proven){this.proven=true;this.probe()}
+    if(packet.length>=4)receive(packet[0],packet[1],packet[2],packet.subarray(3))
+   };
+   ch.onerror=()=>{this.proven=false}
+  }catch{this.ch=null}
+ }
+ probe(){
+  if(this.ch?.readyState==='open')try{this.ch.send(new Uint32Array([0]))}catch{}
+ }
+ get fast(){return this.ch?.readyState==='open'&&this.proven}
+ async diagnose(){
+  try{
+   const stats=await this.pc.getStats();
+   let pair;
+   stats.forEach(s=>{if(s.type==='transport'&&s.selectedCandidatePairId)pair=stats.get(s.selectedCandidatePairId)});
+   if(!pair)stats.forEach(s=>{if(s.type==='candidate-pair'&&s.state==='succeeded'&&s.nominated)pair=s});
+   if(!pair)return;
+   const local=stats.get(pair.localCandidateId),remote=stats.get(pair.remoteCandidateId);
+   if(local&&remote)this.route=[local,remote].some(c=>c.candidateType==='relay')?'中继':'直连'
+  }catch{this.route='未知线路'}
+ }
+ sample(ms){
+  if(!Number.isFinite(ms)||ms<0||ms>5000)return;
+  this.jitter=this.samples?.75*this.jitter+.25*Math.abs(ms-this.rtt):0;
+  this.rtt=this.samples?.75*this.rtt+.25*ms:ms;
+  this.samples++;
+  if(!this.proven)this.probe()
+ }
+ begin(){
+  this.recent=[];this.backup=[];this.end=-1;this.lastFast=performance.now()
+ }
+ transmit(round,n,bits,d,send){
+  this.end=n;this.backup.push(bits);
+  this.recent.push(bits);if(this.recent.length>8)this.recent.shift();
+  let ok=false;
+  if(this.ch?.readyState==='open'&&this.ch.bufferedAmount<4096){
+   try{
+    const frame=new Uint32Array(3+this.recent.length);
+    frame[0]=round;frame[1]=n;frame[2]=d.highest;frame.set(this.recent,3);
+    this.ch.send(frame);ok=this.proven&&performance.now()-this.lastFast<650
+   }catch{this.proven=false}
+  }
+  // Every frame also travels exactly once on the reliable stream. It can
+  // arrive late without delaying a newer packet on the fast stream.
+  if(!ok||this.backup.length>=6)this.flush(d,send)
+ }
+ flush(d,send){
+  if(!this.backup.length)return;
+  send('inputs',this.end,d.highest,this.backup);
+  this.backup=[]
+ }
+ close(){
+  if(this.ch){
+   this.ch.onopen=this.ch.onmessage=this.ch.onerror=null;
+   try{this.ch.close()}catch{}
+  }
  }
 }
 
@@ -3241,6 +3356,28 @@ const room=(()=>{
  const audience=new Map(),pending=new Set(),lastSync=new Map(),syncQueue=new Set();
  let peer=null,link=null,side=0,code='',round=0,connected=false,ready,roles,map,lastSeen,sessionTimer,
      ping=null,previousMode,original,result='',progressAt,me='',names=['',''],viewers=[],batch=[],batchStart=0;
+ let wire=null,probeTimer=0;
+ function resetWire(){
+  clearTimeout(probeTimer);wire?.close();wire=null
+ }
+ function setupWire(){
+  resetWire();
+  const conn=link;
+  wire=new FightTransport(conn,(r,n,ack,values)=>{
+   if(link!==conn||!duel||duel.watching||r!==round)return;
+   try{duel.bundle(n,ack,values);lastSeen=performance.now()}
+   catch(e){lost(conn,e.message);conn.close()}
+  });
+  send('ping',performance.now());
+  probeTimer=setTimeout(()=>{if(conn===link)send('ping',performance.now())},250)
+ }
+ function sendBattle(type,n,value){
+  if(type==='input')wire.transmit(round,n,value,duel,send);
+  else send(type,n,value)
+ }
+ function networkLabel(){
+  return wire?wire.route+' · '+(ping??'–')+' ms · 抖动 '+Math.round(wire.jitter)+' ms':'房主选场'
+ }
  let saved='';
  try{saved=localStorage.getItem(saveKey)}catch{}
  $('playerID').value=validName(saved)?saved:'玩家'+token().slice(0,4);
@@ -3278,7 +3415,7 @@ const room=(()=>{
   reset();clearControls();openSelect();fromMenu=''
  }
  function stop(reason=''){
-  clearInterval(sessionTimer);
+  clearInterval(sessionTimer);resetWire();
   const p=peer;peer=null;link=null;connected=false;ping=null;batch=[];
   audience.clear();pending.clear();lastSync.clear();viewers=[];
   p?.destroy();closeMatch();box.close();clearControls();
@@ -3299,6 +3436,7 @@ const room=(()=>{
  }
  function display(){
   if(duel)return;
+  $('stageNote').textContent=networkLabel();
   const watching=side===2,mineReady=ready[side];
   $('roomId').textContent=code;
   $('copyRoom').textContent=web?'邀请对战':'复制房间码';
@@ -3376,20 +3514,32 @@ const room=(()=>{
   for(const conn of syncQueue)write(conn,packet);
   syncQueue.clear()
  }
- function launch(snapshot){
+ function launch(snapshot,delay=2,rtt=0){
   if(duel)return;
   box.close();clearControls();result='';batch=[];
   previousMode=mode;original=picks.slice();mode=5;arena=map;run=null;
   picks.splice(0,2,...roles);reset();win=false;clock=0;lastInput=0;wake();
   bank=0;last=0;progressAt=performance.now();
-  duel=side===2?new WatchPlayback(snapshot):new Rollback(side,send);
+  duel=side===2?new WatchPlayback(snapshot):new Rollback(side,sendBattle,delay);
+  if(!duel.watching){
+   wire.begin();duel.tune(rtt,wire.jitter);
+   // Compensate the host's head start while the start packet is in flight.
+   duel.startAt=progressAt+(side?0:Math.min(500,rtt/2))
+  }
   if(side===0){
    duel.onConfirmed=confirmed;duel.afterConfirm=syncWaiting;
    if(audience.size)cast('watch',table(),watchSnapshot(duel))
   }
  }
- function startIfReady(){
-  if(side===0&&connected&&ready.every(Boolean)){send('go',...roles,map);launch()}
+ function startIfReady(force=false){
+  if(side||duel||!connected||!ready.every(Boolean))return;
+  if(!force&&!wire.samples){
+   const session=wire,game=round;
+   setTimeout(()=>{if(wire===session&&round===game)startIfReady(true)},1350);
+   return
+  }
+  const rtt=Math.round(wire.rtt||ping||100),delay=inputDelay(rtt,wire.jitter);
+  send('go',...roles,map,[delay,rtt]);launch(null,delay,rtt)
  }
  function finish(){
   const victory=win===!side;
@@ -3414,8 +3564,9 @@ const room=(()=>{
     if(d.ending&&!d.queue.length)endWatch();
     return
    }
+   if(performance.now()<d.startAt){bank=0;return}
    while(bank>=1/60){
-    if(!d.step()){bank=0;break}
+    if(!d.step()){wire.flush(d,send);bank=0;break}
     bank-=1/60;progressAt=performance.now()
    }
    if(d.final>=0&&d.verified===d.final)finish()
@@ -3441,14 +3592,25 @@ const room=(()=>{
  }
  function receive(packet){
   if(!Array.isArray(packet)||packet.length>6)throw Error('消息格式不符');
-  const [type,r,a,b,c]=packet,other=1-side;
+  const [type,r,a,b,c,settings]=packet,other=1-side;
   if(side&&type==='reject')return stop(String(a).slice(0,100));
   if(type==='ping'){if(Number.isFinite(a))send('pong',a);return}
-  if(type==='pong'){if(Number.isFinite(a))ping=clamp(Math.round(performance.now()-a),0,9999);return}
+  if(type==='pong'){
+   if(Number.isFinite(a))ping=clamp(Math.round(performance.now()-a),0,9999);
+   if(wire&&ping!==null){
+    wire.sample(ping);
+    if(duel)duel.tune(wire.rtt,wire.jitter);
+    else{
+     $('stageNote').textContent=networkLabel();
+     startIfReady()
+    }
+   }
+   return
+  }
   if(type==='bye')return lost(link);
   if(side&&type==='welcome'&&$('lobby').hidden&&!duel){
    if(a!==netVersion)throw Error('游戏版本不同，请双方刷新至同一版本。');
-   round=r;setTable(b);page('lobby',side===2?'好友观战':'好友对战');display();return
+   round=r;setTable(b);if(side===1)setupWire();page('lobby',side===2?'好友观战':'好友对战');display();return
   }
   if(side===2)return receiveWatch(type,r,a,b);
   if(!connected)throw Error('握手失败，请重新连接。');
@@ -3459,13 +3621,15 @@ const room=(()=>{
   if(r<round)return;
   if(r===round+1&&duel&&state==='result'&&duel.verified===duel.frame-1)finish();
   if(r!==round)throw Error('局数不同步，请重新建房。');
-  if(type==='input'&&duel)return duel.input(a,b);
+  if(type==='inputs'&&duel&&Array.isArray(c))return duel.bundle(a,b,c);
   if(type==='check'&&duel)return duel.compare(a,b);
   if(duel)throw Error('对战状态异常，请重新连接。');
   if(type==='pick'&&!ready[other]&&validRole(a))roles[other]=a;
   else if(type==='map'&&side&&!ready[other]&&validMap(a))map=a;
   else if(type==='ready'&&!ready[other])ready[other]=true;
-  else if(type==='go'&&side&&ready.every(Boolean)&&a===roles[0]&&b===roles[1]&&c===map)return launch();
+  else if(type==='go'&&side&&ready.every(Boolean)&&a===roles[0]&&b===roles[1]&&c===map&&
+    Array.isArray(settings)&&Number.isInteger(settings[0])&&settings[0]>=2&&settings[0]<=6&&
+    Number.isFinite(settings[1])&&settings[1]>=0&&settings[1]<=9999)return launch(null,...settings);
   else throw Error('房间信息不一致，请重新连接。');
   update();startIfReady()
  }
@@ -3474,7 +3638,7 @@ const room=(()=>{
   if(audience.delete(conn)){update();return}
   if(link!==conn)return;
   if(side)return stop(reason||'房主已离开或连接已关闭。');
-  link=null;connected=false;ping=null;names[1]='';ready=[false,false];batch=[];
+  resetWire();link=null;connected=false;ping=null;names[1]='';ready=[false,false];batch=[];
   if(duel){cast('abort');closeMatch()}
   round++;result=reason||'对手已离开，可邀请另一位好友。';
   page('lobby','好友对战');update()
@@ -3495,7 +3659,9 @@ const room=(()=>{
   }else{
    flush();audience.set(conn,name);viewers=Array.from(audience.values())
   }
-  write(conn,['welcome',round,netVersion,table()]);update();
+  write(conn,['welcome',round,netVersion,table()]);
+  if(kind===1)setupWire();
+  update();
   if(kind===2&&duel)sync(conn)
  }
  function bind(conn){
@@ -3545,7 +3711,8 @@ const room=(()=>{
    if(duel&&!duel.watching&&duel.frame-duel.verified>600)return stop('未收到好友的战况校验，请重新连接。');
    if(link&&now-lastSeen>16000){const c=link;lost(c,'连接超时，请检查网络后重试。');c.close();return}
    if(duel&&!duel.watching&&now-progressAt>16000)return stop('对方游戏长时间未响应，本局已结束。');
-   if(link?.open)send('ping',now)
+   if(link?.open)send('ping',now);
+   if(wire&&wire.samples%4===0)wire.diagnose()
   },1200);
   p.on('open',()=>{
    if(peer!==p)return;
@@ -3565,7 +3732,8 @@ const room=(()=>{
   })
  }
  function action(k){
-  if(k==='netinfo'||k==='guide')hint(side===2?'观战中　·　缓冲 '+duel.queue.length+' 帧':'往返 '+(ping??'–')+' ms　·　回滚 '+duel.rollbacks+' 次',2);
+  if(k==='netinfo'||k==='guide')hint(side===2?'观战中　·　缓冲 '+duel.queue.length+' 帧':
+    networkLabel()+' · 缓冲 '+duel.delay+' 帧 · 回滚 '+duel.rollbacks+' 次 · 等待 '+duel.waits+' 次',3);
   if(k==='pause'||k==='mode'||k==='back'){
    clearControls();duel.press=0;
    $('leaveText').textContent=side===2?'退出观战不会影响正在进行的对战。':side?'退出后本局结束，房主和观众留在房间。':'房主退出将关闭房间，所有成员将离开。';
@@ -3592,6 +3760,6 @@ const room=(()=>{
  $('copyRoom').onclick=()=>copy(false);
  $('copyWatch').onclick=()=>copy(true);
  addEventListener('pagehide',()=>{if(peer)leave()});
- return {show,action,advance,invite,modal:()=>box.open,get ping(){return ping},
+ return {show,action,advance,invite,modal:()=>box.open,get ping(){return ping},get route(){return wire?.route||''},
   name:n=>names[n],count:()=>viewers.length,viewer:i=>viewers[i],requestSync:()=>send('sync'),copyWatch:()=>copy(true)}
 })();
