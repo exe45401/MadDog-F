@@ -1,6 +1,6 @@
 "use strict";
 const ringRush=null;
-const netVersion="a32a9689bb0b";
+const netVersion="13d83edb64ab";
 const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false}),W=1600,H=900,PI=Math.PI,TAU=2*PI;
 const clamp=(v,l=0,h=1)=>Math.max(l,Math.min(h,v)),rnd=(l,h)=>l+Math.random()*(h-l),mix=(a,b,t)=>a+(b-a)*t,ease=t=>1-(1-clamp(t))**3;
 const blue='#51efff',red='#ff4937',gold='#ffcc75',white='#fff8df',ink='#060c16',colors=[blue,red],assets=[],keys=new Set();
@@ -256,12 +256,12 @@ const TEMPO=.8, SKILL_WIND=1.064, REGEN=7;
 const GUARD_RATE=8, BREAK_TIME=3*TEMPO, REGEN_ACCEL=2, REGEN_MAX=21;
 const SHOT_SCALE=.70;
 // Per-cast cap. A light attack that already costs less stays light.
-const guardLimit={rush:30,break:50,flurry:36,end:45};
+const guardLimit={rush:30,break:50,flurry:36,end:80};
 function blockCost(f,m,i){
  const normal=m.crush>=100?100:Math.ceil(m.crush*(f.robot?.36:.52));
  if(!m.cost||m.id==='ult')return normal;
  const hits=m.times.length;
- const budget=Math.min(normal*hits,Math.round(guardLimit[m.id]*(f.robot?.36/.52:1)));
+ const cap=Math.round(guardLimit[m.id]*(f.robot?.36/.52:1)),budget=m.cost===50?cap:Math.min(normal*hits,cap);
  return Math.floor(budget*(i+1)/hits)-Math.floor(budget*i/hits)
 }
 let missiles=[];
@@ -777,7 +777,7 @@ function waterStep(p,dt){
  if(Math.abs(p.x-b.x)>48||b.immune>0)return;
  let count=0;for(let i=-2;i<=2;i++)if(Math.abs(pelletY(p,i)-b.y)<44*SHOT_SCALE)count++;
  if(!count)return;
- p.dead=true;p.damage=Math.round(p.action.m.dmg*(.45+count*.11));
+ p.dead=true;p.damage=Math.round(p.action.m.dmg*1.30*(.45+count*.11));
  resolve(p.owner,p.action,0,p);
  burst(p.x,b.y-124,'#53dfff',15,.52);
  hiss(2300,1100,.16,.67)
@@ -1151,7 +1151,9 @@ setMove(leafMoves,'flurry','赤焰狂放',.203,.343,341,90,101,116,38,.43,114,[2
 setMove(leafMoves,'end','赤焰狂放',.198,.376,341,90,130,67,32,.354,142,[20,24,25,26],[0,.151,.312],'fury');
 setMove(leafMoves,'riposte','镜返',.075,.253,312,99,180,136,62,.4,89,[18,21],[0],'saber');
 setMove(leafMoves,'ult','雷云列阵',.66,.437,1600,119,0,139,53,.443,139,[28,30,30,30,30,30,30],[0,.187,.374,.561,.748,.935],'storm');
-function nextSkill(f){return paths[f.chain||(f.leaf&&f.bladeT>0?f.blade:0)]}
+function nextSkill(f){
+ if(f.leaf&&f.rage>0)return f.bladeT>0&&f.blade===1?'break':'rush';
+ return paths[f.chain||(f.leaf&&f.bladeT>0?f.blade:0)]}
 function skillCost(f,m){return f.leaf&&f.rage>0&&m.type==='saber'?0:m.cost}
 function abilityTick(f,seconds){
  if(f.mech>0){
@@ -1184,10 +1186,15 @@ function contact12(f,a,i){
   tone(1320,92,.26,.34,'triangle');hiss(5310,296,.245,1);shake=Math.max(shake,4)
  }else if(f.rice){
   let kick=[14,24,25,26].includes(m.frames[i+1]);
+  if(f.mech&&['a','b','c'].includes(m.id)){
+   const level='abc'.indexOf(m.id)+1;
+   effect('armorDrive',f.x+d*88,f.y-[0,199,210,138][level],'#37deff',level===3?.26:.19,{dir:d,level,reach:m.range-88});
+   hiss(3400,97,.19,.64);tone(195,56,.15,.33,'sawtooth')
+  }
   effect('fist',f.x+d*(f.mech?185:95),f.y-(kick?117:151)*(f.mech?1.4:1),'#93e6ff',.163,{dir:d,kick,ult:false})
  }else if(m.type==='saber'||m.type==='fury'){
   if(m.type==='saber'&&m.cost){f.blade=m.id==='rush'?1:2;f.bladeT=1.28}
-  if(m.type==='fury'&&!i){
+  if(m.type==='fury'&&!i&&f.rage<=0){
    f.rage=10;f.blade=f.bladeT=0;
    effect('word',f.x,f.y-254,'#ff7364',.76,{txt:'狂暴'});burst(f.x,f.y-114,'#ff332a',35,1.41);pulse(f.x,f.y,'#ff4633',.39,318);
    tone(190,788,.46,.34,'triangle')
@@ -1229,7 +1236,7 @@ function pose12(f,a){
  return {id,step,lift,rot,sx,sy}
 }
 function guide12(f){
- if(f.leaf)return [['L','新月斩   25','法杖化作光剑。连按三次杀气键可依次出三段。'],['J → L','落月斩   25','向下纵斩削减格挡杀气。狂暴时前两段免费。'],['JJ → L','赤焰狂放   25','狂暴 10 秒禁普攻，自然结束破防 3 秒。'],['JJJ → L','赤焰狂放   50','狂暴攻击不可弹反，格挡仍受 30% 伤害。'],['U','雷云列阵','六道雷击。退狂暴时回满杀气，免破防。']];
+ if(f.leaf)return [['L','新月斩   25','法杖化作光剑。连按三次杀气键可依次出三段。'],['J → L','落月斩   25','向下纵斩削减格挡杀气。狂暴时免费循环前两段，不续时。'],['JJ → L','赤焰狂放   25','狂暴 10 秒禁普攻，自然结束破防 3 秒。'],['JJJ → L','赤焰狂放   50','狂暴攻击不可弹反，格挡仍受 30% 伤害。'],['U','雷云列阵','六道雷击。退狂暴时回满杀气，免破防。']];
  return [['L','贴身肘   25','常态短打突进，机甲模式改为远距光轨炮。'],['J → L','升龙拳   25','上勾拳削减格挡杀气，机甲改为穿甲炮。'],['JJ → L','旋踢   25','连扫三次，机甲模式改为三连射。'],['JJJ → L','流星连打   50','拳脚追击，机甲模式改为四段歼星光束。'],['U','魔导机装','变身巨型机甲 25 秒，期间无法获得绝技值。']]
 }
 
@@ -1299,7 +1306,7 @@ let axisX=0,axisY=0;
 let player,enemy,fighters,mode=0,state,overlay='',clock=0,elapsed=0,freeze=0,slow=0,zoom=0,shake=0,flash=0,flashColor,fin=0,win=false,command=null,notice='',noticeT=0,fx=[],dust=[],ghosts=[],lastInput=0;
 const modes=['切磋','高手','练招','练守','战役','联机'];
 function fighter(n){
- return {...rosterFlags(picks[n],n),seal:0,jam:0,power:1,maxHp:BASE_HP,x:n?1090:510,y:645,dir:n?-1:1,hp:BASE_HP,lag:BASE_HP,qi:(mode===2||mode===3)?100:75,sp:mode===2?100:0,mustRelease:false,regenAge:0,skillLink:0,blockAge:0,pressure:0,move:null,walk:0,running:false,block:false,lock:0,perfect:0,parryCD:0,counter:0,stun:0,broken:0,dodge:0,cd:0,vx:0,vy:0,flash:0,glint:0,combo:0,comboT:0,best:0,chain:0,chainT:0,think:.6,plan:0,defend:0,agro:0,hitcount:0,immune:0,charge:0,cool:0,warning:0,heartStunUntil:0}
+ return {...rosterFlags(picks[n],n),seal:0,jam:0,power:1,maxHp:BASE_HP,x:n?1090:510,y:645,dir:n?-1:1,hp:BASE_HP,lag:BASE_HP,qi:(mode===2||mode===3)?100:75,sp:mode===2?100:0,mustRelease:false,regenAge:0,skillLink:0,blockAge:0,pressure:0,move:null,walk:0,running:false,block:false,lock:0,perfect:0,parryCD:0,counter:0,stun:0,broken:0,dodge:0,cd:0,vx:0,vy:0,flash:0,glint:0,combo:0,comboT:0,best:0,chain:0,chainT:0,think:.6,plan:0,defend:0,agro:0,hitcount:0,immune:0,charge:0,cool:0,warning:0,wet:0,heartStunUntil:0}
 }
 function reset(){
  player=fighter(0);enemy=fighter(1);fighters=[player,enemy];state='ready';overlay='';elapsed=freeze=slow=zoom=shake=flash=fin=noticeT=0;fx=[];missiles=[];ghosts=[];dust=[];command=null;keys.clear()
@@ -1332,7 +1339,7 @@ function attack(f,id){
  f.skillLink=0;
  face(f);release(f);if(ult)spirit(f,-100);else qi(f,-skillCost(f,m));if(f.leaf)f.blade=f.bladeT=0;f.counter=0;f.running=false;f.vx=f.vy=0;f.defend=0;
  let wind=m.wind+(bot(f)?(id==='ult'?.29:id==='riposte'?.17:f.agro>0?.108:id==='break'?.28:.286):0)
- if(!ult&&m.cost)wind=wind*SKILL_WIND+linkWind*TEMPO;
+ if(!ult&&m.cost)wind=wind*SKILL_WIND+(linkWind+(m.cost===50?.15:0))*TEMPO;
  f.move={m,facing:f.dir,t:0,wind,targetX:b.x,targetY:b.y,i:0,start:f.x,ys:f.y,dx:0,dy:0,did:false,stop:false,swung:false,trail:0,finish:wind+m.times.at(-1)+m.rec};
  f.chainT=f.chain=0;
  if(bot(f)){f.warning=wind;if(!f.agro||m.cost)sfx('warn')}
@@ -1341,7 +1348,7 @@ function attack(f,id){
  return true
 }
 function cancel(f){f.move=null;f.warning=0;f.agro=0}
-function evade(f,x,y){
+function evade(f,x,y){if(f.wet>0)return;
  let r=Math.hypot(x,y);if(!r){x=-f.dir;r=1}
  f.sx=x/r;f.sy=y/r*.62;f.dodge=.218;f.cd=.68;f.immune=.191;f.vx=f.vy=0;f.running=false;release(f);cancel(f);f.blade=f.bladeT=f.chain=0;f.chainT=0;sfx('dash');pulse(f.x,f.y,colors[f.n],.26,94)
 }
@@ -1350,7 +1357,7 @@ function control(dt,f=player,keys=windowKeys,ax=axisX,ay=axisY){
  let x=Number(keys.has('d'))-Number(keys.has('a')),y=Number(keys.has('s'))-Number(keys.has('w'));
  if(!x&&!y){x=ax;y=ay}
  if(breakStun(f)>0||f.stun>0||f.dodge>0||f.lock>0)return;
- let act=f.move,k=command?.key;const guarding=!f.broken&&keys.has('k');if(f.broken&&k&&k!=='j'){command=null;k=null}if(k==='j'&&guarding&&!f.counter&&clock-lastInput>.12)k='k';
+ let act=f.move,k=command?.key;if(k===' '&&f.wet>0){command=null;k=null}const guarding=!f.broken&&keys.has('k');if(f.broken&&k&&k!=='j'){command=null;k=null}if(k==='j'&&guarding&&!f.counter&&clock-lastInput>.12)k='k';
  if(f.seal>0&&(k==='l'||k==='u')){command=null;if(mine(f))hint('封笔中 · 杀气技与绝技禁用',.72);tone(185,85,.17,.19);k=null}
  if(!k&&keys.has('j')&&!guarding)k='j';
  if(k==='j'&&!f.broken&&f.leaf&&f.rage>0&&!f.counter){
@@ -1391,6 +1398,7 @@ function brain(dt){
  if(f.counter>0&&mode!==3){attack(f,'riposte');return}
  if(open&&mode!==3&&f.sp>=100&&!f.think&&(f.rice||f.leaf&&Math.abs(dy)<116||f.brush||f.robot||f.adou||f.shao||f.loaf&&dx<769&&Math.abs(dy)<88)){attack(f,'ult');return}
  if(open&&mode!==3&&f.sp>=100&&(f.dog||f.king||f.bear&&dx<850)&&dx>244&&Math.abs(dy)<(f.king?60:88)&&!f.think){attack(f,'ult');return}
+ if(f.wet>0)f.escape=false;
  if(f.escape){
   f.escape=false;f.defend=0;f.plan=1;
   let behind=(b.x-f.x)*f.dir<223&&b.x>345&&b.x<1255;
@@ -1496,6 +1504,7 @@ function resolve(f,a,i,shot=null){
 
  const raging=f.leaf&&f.rage>0;
  let dmg=shot?.damage??m.damageList?.[i]??m.dmg;
+ if(m.cost===50)dmg=Math.round(dmg*1.5);
  if(bot(f))dmg=Math.round(dmg*(mode===1?1.1:.92)*f.power);
  if(mode===3)dmg=0;
  if(!raging&&b.block&&b.perfect>0&&!(b.reading>0&&m.id==='break')){
@@ -1524,6 +1533,14 @@ function resolve(f,a,i,shot=null){
    return
   }
   sfx('break');shock(.109,15,gold,.27);burst(x,y,gold,36,1.4);effect('word',x,y-154,gold,.68,{txt:'破防'})
+ }
+ if(m.type==='water'&&basic)b.wet=2*TEMPO;
+ if(f.mech&&basic){
+  const finish=basic===3;
+  effect('armorImpact',b.x-dir*23,b.y-(finish?124:150),'#63f6ff',finish?.36:.24,{dir,level:basic});
+  burst(b.x,b.y-125,'#ffb658',finish?34:15,finish?1.6:.92);
+  tone(finish?127:165,32,finish?.32:.18,.5,'triangle');
+  shake=Math.max(shake,finish?15:7)
  }
  if(m.type==='seal'){b.seal=SEAL_S*TEMPO;effect('stamp',b.x,b.y-129,'#fa4a3a',.66);if(mine(b))hint('封笔 · 仅可使用普攻、格挡和闪避',1.3)}
  b.hp=Math.max(0,b.hp-dmg);b.flash=ult&&!last&&(f.bear||f.king||f.robot)?.071:.115;b.hitcount++;f.comboT=1.04;f.combo++;f.best=Math.max(f.best,f.combo);b.combo=0;
@@ -1587,7 +1604,7 @@ function progress(f,dt){
   }
  }
 }
-const timers=['skillLink','seal','jam','launch','reading','lock','stun','broken','cd','immune','parryCD','perfect','counter','flash','glint','comboT','chainT','think','defend','charge','warning'];
+const timers=['wet','skillLink','seal','jam','launch','reading','lock','stun','broken','cd','immune','parryCD','perfect','counter','flash','glint','comboT','chainT','think','defend','charge','warning'];
 function updateF(f,dt){
  f.running=false;
  const wasBroken=f.broken>0;
@@ -1739,12 +1756,13 @@ function buildMasks(){
  mask.width=Math.max(...atlas.flat().map(p=>p[2]));
  mask.height=Math.max(...atlas.flat().map(p=>p[3]))
 }
-function flashFrame(sheet,frame){
- if(maskFrame!==frame){
+let maskTint;
+function flashFrame(sheet,frame,tint='#fff4e6'){
+ if(maskFrame!==frame||maskTint!==tint){maskTint=tint;
   const [x,y,w,h]=frame,g=mask.getContext('2d');
   g.globalCompositeOperation='source-over';g.clearRect(0,0,mask.width,mask.height);
   g.drawImage(assets[1+sheet],x,y,w,h,0,0,w,h);
-  g.globalCompositeOperation='source-in';g.fillStyle='#fff4e6';g.fillRect(0,0,w,h);
+  g.globalCompositeOperation='source-in';g.fillStyle=tint;g.fillRect(0,0,w,h);
   maskFrame=frame
  }
  return mask
@@ -1756,6 +1774,11 @@ function sprite(f,p,trace=false){
  let args=[x,y,w,h,-o,-h,w,h];
  if(f.rage>0&&!trace){c.shadowColor='#ff1406';c.shadowBlur=22;c.drawImage(assets[1+sheet],...args);c.shadowBlur=0}
  c.drawImage(assets[1+sheet],...args);
+ if(!trace&&f.move?.m.cost===50&&f.move.t<f.move.wind){
+  const beat=.5+.5*Math.cos(TAU*2*f.move.t/f.move.wind);
+  c.save();c.globalAlpha=.2+.54*beat;c.shadowColor='#ff0816';c.shadowBlur=14+22*beat;
+  c.drawImage(flashFrame(sheet,atlas[sheet][p.id%16],'#ff182d'),0,0,w,h,-o,-h,w,h);c.restore()
+ }
  if(f.bear&&!trace)bladeWind(p.id);
  if(!trace&&f.flash>0){c.globalAlpha=.84*clamp(f.flash/.11);c.drawImage(flashFrame(sheet,atlas[sheet][p.id%16]),0,0,w,h,-o,-h,w,h)}
  c.restore()
@@ -1811,6 +1834,12 @@ function fighterArt(f){
   if(f.nian||f.dog){let id=a.m.type;x=f.x+f.dir*s*(id==='chair'?12:id==='bottle'?-74:id==='wave'?6:55);y=f.y-s*(id==='chair'?253:id==='bottle'?224:id==='wave'?260:146)}
   if(f.exe){let heart=a.m.type==='heart',water=a.m.type==='water';x=f.x+f.dir*s*(heart?51:water?85:63);y=f.y-s*(heart?186:water?168:77);if(heart)rubyHeart(x,y,z*.26,.76)}
   glow(x,y,50+42*z,a.m.id==='ult'?(f.exe?pink:f.nian?'#ff631a':gold):col,.5+.33*z);star(x,y,z*103,white)
+ }
+ if(f.wet>0&&f.hp){
+  const x=f.x,y=f.y-36,t=f.wet/TEMPO;
+  c.fillStyle='#031a31ea';c.fillRect(x-72,y-16,144,32);
+  txt('湿润 禁闪 '+(Math.ceil(t*10)/10).toFixed(1),x,y,20,'#90f4ff','center','bold');
+  line(x-72,y+16,x-72+t*72,y+16,'#28ccff',3)
  }
  if(ultArmor(f)){
   const x=f.x,y=f.y-241,t=1-f.move.t/f.move.wind;
@@ -2070,7 +2099,7 @@ function skill(i,x,y){
 function movePad(){
  if(pad.active){
   keycap('LS',90,832,54,38,!!(axisX||axisY));txt('移动',157,832,25,ivory);
-  keycap('A',243,832,42,38,keys.has(' '));txt('闪避',312,832,25,ivory);
+  keycap('A',243,832,42,38,keys.has(' '));txt(localHero().wet?'禁闪':'闪避',312,832,25,ivory);
   txt('Start  暂停     ·     View  招式谱',220,784,20,paper,'center','normal');
   if(localHero().cd>0)line(225,862,225+111*(1-localHero().cd/.68),862,blue,3);
   return
@@ -2081,7 +2110,7 @@ function movePad(){
  txt('移动',210,836,24,ivory);
  c.save();c.globalAlpha=localHero().cd>0?.64:1;
  let hover=hitbox(' ',266,808,157,58);
- keycap('SPACE',316,836,85,34,hover||keys.has(' '));txt('闪避',403,836,24,ivory);
+ keycap('SPACE',316,836,85,34,hover||keys.has(' '));txt(localHero().wet?'禁闪':'闪避',403,836,24,ivory);
  if(localHero().cd>0)line(275,860,275+82*(1-localHero().cd/.68),860,blue,3);c.restore()
 }
 function tool(id,x,y,svg,label){
@@ -2145,7 +2174,7 @@ function menu(){
  trim(680,y+72,218,-1);trim(920,y+72,218);txt(book?'招 式 谱':result?(win?'胜  利':'惜  败'):'',800,y+72,53,paper);
  if(book){
   const player=previous==='choose'?previewRole(draft[0]):fighters[0],w=player.shui;
-  const list=[['J · J · J',player.rice?'拳脚三式':player.leaf?'星光弹':player.shao?'赤足三式':player.brush?'运笔三式':player.adou?'枪械 / CQC':player.loaf?'列巴三式':player.robot?'脉冲连击':player.bear?'弯匕三式':player.king?'王拳连踢':player.exe?'散弹水枪':w?'冲拳正蹬':player.nian?'铲击三式':player.dog?'棍咬三式':'连斩',player.leaf?'连续释放缓慢前进的光球，第三颗最大。':player.rice?'常态为短距离拳脚，机甲普攻扩大范围。':player.adou?'远处持枪点射，靠近后自动切换为直拳、肘击和横踢。':player.exe?'五束水弹向前散射，打空也能接下一段。':'按住可连打三段，挥空也能续招。命中回 10 杀气。'],['长按 K',player.leaf?'守护法阵':player.rice?'背身防御':player.exe?'抱头蹲防':'格挡',player.robot?'格挡使攻击者麻痹 1.2 秒，精准格挡延长至 1.65 秒。':'每秒消耗 8 杀气，耗尽后破防 3 秒并停止回复。'],['临击 K → J',moveFor(player,'riposte').name,'精准格挡回复 25 杀气，积攒 20 绝技。'],['空格 + 方向','闪避','无敌滑步，无方向时后撤。可穿过对手。'],
+  const list=[['J · J · J',player.rice?'拳脚三式':player.leaf?'星光弹':player.shao?'赤足三式':player.brush?'运笔三式':player.adou?'枪械 / CQC':player.loaf?'列巴三式':player.robot?'脉冲连击':player.bear?'弯匕三式':player.king?'王拳连踢':player.exe?'散弹水枪':w?'冲拳正蹬':player.nian?'铲击三式':player.dog?'棍咬三式':'连斩',player.leaf?'连续释放缓慢前进的光球，第三颗最大。':player.rice?'常态为短距离拳脚，机甲普攻扩大范围。':player.adou?'远处持枪点射，靠近后自动切换为直拳、肘击和横踢。':player.exe?'水弹命中附加湿润，2 秒内无法闪避。':'按住可连打三段，挥空也能续招。命中回 10 杀气。'],['长按 K',player.leaf?'守护法阵':player.rice?'背身防御':player.exe?'抱头蹲防':'格挡',player.robot?'格挡使攻击者麻痹 1.2 秒，精准格挡延长至 1.65 秒。':'每秒消耗 8 杀气，耗尽后破防 3 秒并停止回复。'],['临击 K → J',moveFor(player,'riposte').name,'精准格挡回复 25 杀气，积攒 20 绝技。'],['空格 + 方向','闪避','无敌滑步，无方向时后撤。可穿过对手。'],
    ...(player.rice||player.leaf?guide12(player):player.shao?shaoGuide:player.quartet?quartetList(player):player.bear?[['L','逐雪   25','伏低身体，贴地向前突刺。'],['J → L','裂山   25','跳起挥匕下劈，格挡最多扣 50 杀气。'],['JJ → L','三叠风   25','连刺、横切、上挑，三击压制。'],['JJJ → L','雪崩   50','冲刺追身，接腾空下劈。'],['U','电光毒龙钻','沿直线旋身突进，六次连钻后以强力刺击收尾。']]:
    player.king?[['L','瞬步   25','长距离突进，打出一记飞拳。'],['J → L','崩掌   25','双掌重击，格挡最多扣 50 杀气。'],['JJ → L','龙牙   25','直拳、勾拳、飞踢连续命中。'],['JJJ → L','天降   50','追身拳脚连击，以高位劈踢砸落。'],['U','龟派气功','双掌聚气，沿直线发出贯穿全场的五段光束。']]:
    player.exe?[['L','踏浪   25','起跳向前飞踢，快速拉近距离。'],['J → L','落潮   25','水枪接下劈踢，格挡最多扣 50 杀气。'],['JJ → L','双飞   25','两次射击后，腾空连踢两脚。'],['JJJ → L','回澜   50','三轮散射后飞身追击，连踢三脚。'],['U','可爱意思','每半秒伤 10，硬直间隔 1.5 秒。6 秒后大范围爆炸。']]:
@@ -2154,7 +2183,7 @@ function menu(){
     [['L','进马   25','疾步贴近对手，直拳抢攻。'],['J → L','沉桥   25','近身重击，格挡最多扣 50 杀气。'],['JJ → L','连环拳   25','双拳交替，沿中线连续打出四拳。'],['JJJ → L','追马   50','追上正蹬击退的对手，以高踢收尾。'],['U','寸云','短距离进身，造成 507 伤害并击飞。']])];
   if(touch&&view.tall){phoneGuide(player,list);return}
   list.forEach(([a,b,d],i)=>{let Y=y+147+i*52;txt(moveLabel(a),390,Y,20,ivory,'left','bold');txt(b,558,Y,24,gold,'left');txt(d,763,Y,18,'#d8e3ed','left','normal');line(388,Y+26,1212,Y+26,'#90959034')});
-  txt(player.exe?'红心每次硬直持续 0.25 秒　｜　爆炸伤害 285，可格挡或闪避':'松防后每秒回 7 点，逐渐加快至 21 点　｜　连招接杀气技前摇延长，绝技可被打断',800,y+625,18,'#f3cb89','center','normal');
+  txt(player.exe?'红心每次硬直持续 0.25 秒　｜　爆炸伤害 285，可格挡或闪避':'红光终结技消耗 50 杀气，前摇额外增加 0.15 秒，全段格挡削减 80 杀气',800,y+625,18,'#f3cb89','center','normal');
   button('back',800,y+685,230,'返回  ·  H',true)
  }else{
   if(result)txt('用时  '+timeText()+'     ·     最高连击  '+player.best+'     ·     剩余气血  '+player.hp,800,y+149,22,white,'center','normal');
@@ -2771,7 +2800,7 @@ function touchDeck(){
  key('j',159,108,87,p.counter?'反击':breakStun(p)||!p.broken&&p.rage?'禁攻':'攻',blue,breakStun(p)||!p.broken&&p.rage&&!p.counter?0:1);
  key('k',339,92,70,'防',gold,p.mustRelease?0:p.qi/100);
  key('l',252,263,72,'杀','#87c5ff',skillCost(p,skillMove)?p.qi/skillMove.cost:1,skillCost(p,skillMove)?String(skillMove.cost):"免费");
- key(' ',85,270,65,'闪','#e4f9ff',1-p.cd/.68);
+ key(' ',85,270,65,p.wet?'禁闪':'闪','#e4f9ff',p.wet?0:1-p.cd/.68);
  key('u',412,236,65,'绝','#ed9fff',p.sp/100,p.mech>0?Math.ceil(p.mech)+'s':p.sp>=100?'就绪':Math.floor(p.sp)+'%');
  let barY=tall?view.stageY+H+100:h-78;
  const tools=[[duel?'netinfo':'guide',duel?'延迟':'招式'],['music',soundtrack.enabled?'音乐':'乐关'],['mute',mute?'静音':'声音']];
@@ -2905,7 +2934,34 @@ function stormField(f){
 }
 function fx12(e,p,q){
  let col=e.color;
- if(e.k==='assemble'){
+ if(e.k==='armorDrive'||e.k==='armorImpact'){
+  const k=e.level,impact=e.k==='armorImpact',size=[0,.76,.91,1.24][k];
+  c.save();c.scale(e.dir,1);c.globalCompositeOperation='lighter';c.globalAlpha=q;
+  if(!impact){
+   c.rotate([0,.055,-.19,.14][k]);
+   const reach=e.reach*ease(p*2.4);
+   glow(reach,0,95*size,'#008cff',.63);
+   for(let j=-3;j<=3;j++){
+    let y=j*11*size*q;
+    line(-42+reach*p,y*.3,reach-8*Math.abs(j),y,j%2?'#19a2fa':'#adffff',(6-Math.abs(j))*size*q)
+   }
+   for(let j=0;j<3;j++){
+    c.save();c.translate(reach*(1-j*.27),0);c.scale(.32,1);
+    circle(0,0,(43+55*p-j*9)*size,null,j===0?white:col,5*q);c.restore()
+   }
+  }else{
+   c.scale(size,size);glow(0,0,157*q,'#0facff',.84);
+   star(0,0,156*q,white);
+   for(let j=0;j<16;j++){
+    const a=j*TAU/16+.09*k,r=(48+ease(p)*111)*(j%2?.64:1);
+    const dx=Math.cos(a),dy=Math.sin(a)*.82;
+    line(dx*r*p,dy*r*p,dx*r,dy*r,j%3?col:'#ffb132',q*6)
+   }
+   c.scale(.57,1);circle(0,0,24+ease(p)*123,null,'#bcfcff',9*q);
+   if(k===3)circle(0,0,12+ease(p)*169,null,'#219bff',5*q)
+  }
+  c.restore()
+ }else if(e.k==='assemble'){
   c.globalAlpha=q;
   for(let i=-5;i<=5;i++){let x=i*29;line(x,0,x,-(440+80*Math.sin(i+3))*(.5+p),col,4+6*q)}
   circle(0,-395*p,206*q,null,white,6,33*q)
